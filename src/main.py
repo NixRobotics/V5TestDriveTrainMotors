@@ -15,67 +15,95 @@ brain=Brain()
 
 brain.screen.print("Hello V5")
 
-left_front_motor = Motor(Ports.PORT1, GearSetting.RATIO_6_1, True)
-left_mid_motor = Motor(Ports.PORT19, GearSetting.RATIO_6_1, True)
-left_back_motor = Motor(Ports.PORT17, GearSetting.RATIO_6_1, True)
-right_front_motor = Motor(Ports.PORT2, GearSetting.RATIO_6_1, False)
-right_mid_motor = Motor(Ports.PORT18, GearSetting.RATIO_6_1, False)
-right_back_motor = Motor(Ports.PORT20, GearSetting.RATIO_6_1, False)
+IS_6MOTORS = False
+MAX_TORQUE = 1.05 / 3 # Green cartridge is 1.05, Blue is 1/3 of this and Red is 2x of this
 
-left_motor_group = MotorGroup(left_front_motor, left_mid_motor, left_back_motor)
-right_motor_group = MotorGroup(right_front_motor, right_mid_motor, right_back_motor)
+# Motors on left side
+left_front_motor = Motor(Ports.PORT1, GearSetting.RATIO_6_1, True)
+left_back_motor = Motor(Ports.PORT13, GearSetting.RATIO_6_1, True)
+if IS_6MOTORS:
+    left_mid_motor = Motor(Ports.PORT3, GearSetting.RATIO_6_1, True)
+else:
+    left_mid_motor = None
+
+# Motors on right side
+right_front_motor = Motor(Ports.PORT3, GearSetting.RATIO_6_1, False)
+right_back_motor = Motor(Ports.PORT12, GearSetting.RATIO_6_1, False)
+if IS_6MOTORS:
+    right_mid_motor = Motor(Ports.PORT6, GearSetting.RATIO_6_1, False)
+else:
+    right_mid_motor = None
+
+# List of all motors for easy iteration
+all_motors = [left_front_motor, left_mid_motor, left_back_motor, right_front_motor, right_mid_motor, right_back_motor]
+all_motor_headers = ["lfm", "lmm", "lbm", "rfm", "rmm", "rbm"]
+all_motor_units = ["POS", "VEL", "TRQ"]
 
 wait (0.1, SECONDS)
 
 log = []
 
-for i in range(200):
-    if i < 25: speed = 0
-    elif i < 175: speed = 100
-    else: speed = 0
+# Run ramp test
+TOTAL_SAMPLES = 200
+RAMP_START = 25
+RAMP_END = 175
+MAX_VOLTAGE = 12.0
 
-    left_motor_group.spin(FORWARD, 11.5 * (speed / 100.0), VOLT) # type: ignore
-    right_motor_group.spin(FORWARD, 11.5 * (speed / 100.0), VOLT) # type: ignore
+PRINT_DELAY = 250 # ms between samples. Set to around 250 for wireless or 50 for USB
+    
+for i in range(TOTAL_SAMPLES):
+    if i < RAMP_START: speed = 0.0
+    elif i < RAMP_END: speed = float(i - RAMP_START) * 100.0 / (RAMP_END - RAMP_START)
+    else: speed = 0.0
 
-    log.append([speed,
-               left_front_motor.position(RotationUnits.REV), left_front_motor.velocity(VelocityUnits.PERCENT), left_front_motor.torque(TorqueUnits.NM),
-               left_mid_motor.position(RotationUnits.REV), left_mid_motor.velocity(VelocityUnits.PERCENT), left_mid_motor.torque(TorqueUnits.NM),
-               left_back_motor.position(RotationUnits.REV), left_back_motor.velocity(VelocityUnits.PERCENT), left_back_motor.torque(TorqueUnits.NM),
-               right_front_motor.position(RotationUnits.REV), right_front_motor.velocity(VelocityUnits.PERCENT), right_front_motor.torque(TorqueUnits.NM),
-               right_mid_motor.position(RotationUnits.REV), right_mid_motor.velocity(VelocityUnits.PERCENT), right_mid_motor.torque(TorqueUnits.NM),
-               right_back_motor.position(RotationUnits.REV), right_back_motor.velocity(VelocityUnits.PERCENT), right_back_motor.torque(TorqueUnits.NM)
-               ])
+    for motor in all_motors:
+        if motor is not None:
+            motor.spin(FORWARD, MAX_VOLTAGE * (speed / 100.0), VOLT) # type: ignore
+
+    entry = [speed]
+    for motor in all_motors:
+        if motor is not None:
+            entry.append(motor.position(RotationUnits.REV))
+            entry.append(motor.velocity(VelocityUnits.PERCENT))
+            torque_percent = motor.torque(TorqueUnits.NM) / MAX_TORQUE * 100.0
+            entry.append(torque_percent)
+        else:
+            entry.append(0.0)
+            entry.append(0.0)
+            entry.append(0.0)
+
+    log.append(entry)
 
     wait (10, MSEC)
 
-left_motor_group.stop(COAST)
-right_motor_group.stop(COAST)
+for motor in all_motors:
+    if motor is not None:
+        motor.stop(COAST)
 
 wait (0.1, SECONDS)
 
-print("speed, lfm POS, lfm VEL, lfm TRQ, lmm POS, lmm VEL, lmm TRQ, lbm POS, lbm VEL, lbm TRQ, rfm POS, rfm VEL, rfm TRQ, rmm POS, rmm VEL, rmm TRQ, rbm POS, rbm VEL, rbm TRQ")
+output = "idx, speed, "
+for j in range(0, len(all_motor_headers)):
+    header = all_motor_headers[j]
+    for k in range(0, len(all_motor_units)):
+        unit = all_motor_units[k]
+        if j == len(all_motor_headers) - 1 and k == len(all_motor_units) - 1:
+            output += "{} {}".format(header, unit)
+        else:
+            output += "{} {}, ".format(header, unit)
+print(output)
 
-for i in range(200):
+for i in range(TOTAL_SAMPLES):
     log_entry = log[i]
-    print(log_entry[0], ",",
-          log_entry[1], ",",
-          log_entry[2], ",",
-          log_entry[3], ",",
-          log_entry[4], ",",
-          log_entry[5], ",",
-          log_entry[6], ",",
-          log_entry[7], ",",
-          log_entry[8], ",",
-          log_entry[9], ",",
-          log_entry[10], ",",
-          log_entry[11], ",",
-          log_entry[12], ",",
-          log_entry[13], ",",
-          log_entry[14], ",",
-          log_entry[15], ",",
-          log_entry[16], ",",
-          log_entry[17], ",",
-          log_entry[18]
-          )
-    wait(50, MSEC)
+    log_length = len(log_entry)
+    output = "{}, {}, ".format(i, log_entry[0])
+
+    for j in range(1, log_length):
+        if j < log_length - 1:
+            output += "{}, ".format(log_entry[j])
+        else:
+            output += "{}".format(log_entry[j])
+
+    print(output)
+    wait(PRINT_DELAY, MSEC)
     
